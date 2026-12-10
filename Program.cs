@@ -83,6 +83,9 @@ internal static class Program
     private const int Ancho = 1200;
     private const int Alto = 700;
 
+    // Peso (kg) que se dibuja con el tamano maximo.
+    private const float PesoMaximo = 30f;
+
     // Los datos que se leyeron de los JSON.
     private static Peticion escenario = new();
     private static Respuesta respuesta = new();
@@ -320,7 +323,7 @@ internal static class Program
     private static void DibujarEscena()
     {
         Raylib.DrawText("Separacion y recuperacion de residuos", 30, 20, 30, Color.DarkBlue);
-        Raylib.DrawText("Bloque 3: residuos en movimiento    P: pausa    R: repetir    D: datos    J: recargar    ESC: salir", 30, 60, 20, Color.Gray);
+        Raylib.DrawText("Bloque 4: residuos con matrices    P: pausa    R: repetir    D: datos    J: recargar    ESC: salir", 30, 60, 20, Color.Gray);
 
         DibujarBanda();
         DibujarRutas();
@@ -329,10 +332,11 @@ internal static class Program
         DibujarResiduos();
         if (pausa) Raylib.DrawText("PAUSA", 1060, 20, 28, Color.Orange);
 
-        Raylib.DrawText("Contenedores: azul = reciclaje | cafe = organico | morado = especial", 30, 612, 20, Color.DarkGray);
-        Raylib.DrawText("La barra de cada contenedor muestra cuanto se ha llenado (rojo = casi lleno).", 30, 638, 20, Color.DarkGray);
+        Raylib.DrawText("Contenedores: azul = reciclaje | cafe = organico | morado = especial", 30, 606, 20, Color.DarkGray);
+        Raylib.DrawText("La barra de cada contenedor muestra cuanto se ha llenado (rojo = casi lleno).", 30, 630, 20, Color.DarkGray);
+        Raylib.DrawText("Cada residuo es una flecha: mas grande = mas pesado, y apunta hacia donde va.", 30, 654, 20, Color.DarkGray);
         if (avisos.Count > 0)
-            Raylib.DrawText($"Avisos: {avisos.Count} (presiona D para verlos)", 30, 668, 20, Color.Red);
+            Raylib.DrawText($"Avisos: {avisos.Count} (presiona D para verlos)", 30, 678, 20, Color.Red);
     }
 
     // La banda: un rectangulo gris con rodillos. Los residuos entran por la izquierda.
@@ -459,13 +463,14 @@ internal static class Program
         return Vector2.Lerp(d, e, t);
     }
 
-    // Donde esta el residuo ahora: en la banda (linea recta) o en la curva.
-    private static Vector2 PosicionEnRuta(Item it)
+    // Donde esta un residuo con avance t: en la banda (linea recta) o en la curva.
+    private static Vector2 PosicionEnRuta(int destino, float t)
     {
-        if (it.T < 1f) return Vector2.Lerp(EntradaBanda, FinBanda, it.T);
+        t = Math.Min(t, 2f);
+        if (t < 1f) return Vector2.Lerp(EntradaBanda, FinBanda, t);
 
-        Vector2[] p = RutaA(it.Destino);
-        return EvaluarBezier(p[0], p[1], p[2], p[3], it.T - 1f);
+        Vector2[] p = RutaA(destino);
+        return EvaluarBezier(p[0], p[1], p[2], p[3], t - 1f);
     }
 
     // Dibuja las tres rutas como lineas claras para que se vea por donde van.
@@ -485,16 +490,79 @@ internal static class Program
         }
     }
 
-    // Por ahora cada residuo es un circulo del color de su contenedor (en el Bloque 4 pasa a usar matrices).
+    // =====================================================================
+    // BLOQUE 4: RESIDUOS CON MATRICES (traslacion, rotacion y escala)
+    // =====================================================================
+
+    // La forma de la flecha en coordenadas locales (centrada en 0,0 y apuntando a la derecha).
+    private static readonly Vector2[] FormaResiduo = { new(1, 0), new(-1, -1), new(-1, 1) };
+
+    private static float[,] Traslacion(float tx, float ty) => new float[,] { { 1, 0, tx }, { 0, 1, ty }, { 0, 0, 1 } };
+
+    private static float[,] Escala(float sx, float sy) => new float[,] { { sx, 0, 0 }, { 0, sy, 0 }, { 0, 0, 1 } };
+
+    private static float[,] Rotacion(float grados)
+    {
+        float theta = grados * MathF.PI / 180f;   // Sin y Cos trabajan con radianes
+        float c = MathF.Cos(theta);
+        float s = MathF.Sin(theta);
+        return new float[,] { { c, -s, 0 }, { s, c, 0 }, { 0, 0, 1 } };
+    }
+
+    // Multiplicacion de matrices 3x3.
+    private static float[,] Multiplicar(float[,] a, float[,] b)
+    {
+        float[,] r = new float[3, 3];
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++)
+                for (int k = 0; k < 3; k++)
+                    r[i, j] += a[i, k] * b[k, j];
+        return r;
+    }
+
+    // Aplica la matriz a un punto: p nueva = M por p.
+    private static Vector2 AplicarPunto(float[,] m, Vector2 p) => new(
+        m[0, 0] * p.X + m[0, 1] * p.Y + m[0, 2],
+        m[1, 0] * p.X + m[1, 1] * p.Y + m[1, 2]);
+
+    // El peso decide el tamano: de 0.6 (muy ligero) a 1.4 (peso maximo).
+    private static float EscalaPorPeso(float peso) => 0.6f + 0.8f * Math.Clamp(peso / PesoMaximo, 0f, 1f);
+
+    // Angulo (en grados) hacia donde apunta un vector de movimiento.
+    private static float DireccionEnGrados(Vector2 d) => MathF.Atan2(d.Y, d.X) * 180f / MathF.PI;
+
+    // M = T * R * S: primero se escala, luego se gira y al final se traslada a la posicion.
+    private static void DibujarFlecha(Vector2 pos, float angulo, float tam, Color color)
+    {
+        float[,] m = Multiplicar(Traslacion(pos.X, pos.Y), Multiplicar(Rotacion(angulo), Escala(tam, tam)));
+
+        Vector2 a = AplicarPunto(m, FormaResiduo[0]);
+        Vector2 b = AplicarPunto(m, FormaResiduo[1]);
+        Vector2 c = AplicarPunto(m, FormaResiduo[2]);
+
+        // Raylib solo pinta un triangulo en un sentido de giro; con las dos lineas siempre se ve.
+        Raylib.DrawTriangle(a, b, c, color);
+        Raylib.DrawTriangle(a, c, b, color);
+        Raylib.DrawLineEx(a, b, 2f, Color.Black);
+        Raylib.DrawLineEx(b, c, 2f, Color.Black);
+        Raylib.DrawLineEx(c, a, 2f, Color.Black);
+    }
+
+    // Cada residuo: posicion (T), direccion (R) y tamano segun el peso (S).
     private static void DibujarResiduos()
     {
         foreach (Item it in items)
         {
             if (tiempo < it.Inicio || it.Entregado) continue;
 
-            Vector2 pos = PosicionEnRuta(it);
-            Raylib.DrawCircleV(pos, 12, it.Rechazado ? Color.Red : ColoresContenedor[it.Destino]);
-            Raylib.DrawText($"{it.Datos.Id}", (int)pos.X - 5, (int)pos.Y - 32, 18, Color.DarkGray);
+            Vector2 pos = PosicionEnRuta(it.Destino, it.T);
+            Vector2 adelante = PosicionEnRuta(it.Destino, it.T + 0.02f);
+            float angulo = it.Rechazado ? 0f : DireccionEnGrados(adelante - pos);
+            float tam = 14f * EscalaPorPeso(it.Datos.Peso);
+            Color color = it.Rechazado ? Color.Red : ColoresContenedor[it.Destino];
+
+            DibujarFlecha(pos, angulo, tam, color);
+            Raylib.DrawText($"{it.Datos.Id} {it.Datos.Material}", (int)pos.X - 20, (int)pos.Y + 26, 18, Color.DarkGray);
         }
     }
 }

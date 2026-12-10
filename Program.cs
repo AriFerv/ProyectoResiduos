@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -84,6 +85,9 @@ internal static class Program
     private const int Ancho = 1200;
     private const int Alto = 760;
 
+    // Direccion de la API (la que publique el de primero). Si no responde, se usa el JSON local.
+    private const string UrlApi = "http://localhost:5099/api/simular";
+
     // Peso (kg) que se dibuja con el tamano maximo.
     private const float PesoMaximo = 30f;
 
@@ -104,6 +108,13 @@ internal static class Program
     // D alterna entre el dibujo y la tabla de datos.
     private static bool verDatos;
 
+    // Estado de la API: Inicio, Cargando, Visualizacion, Error o Respaldo.
+    private static readonly HttpClient cliente = new() { Timeout = TimeSpan.FromSeconds(3) };
+    private static string estadoApi = "Inicio";
+    private static string mensajeApi = "usando el JSON local (S: pedir a la API)";
+    private static Respuesta? respuestaApi;   // la respuesta que llego; la toma el ciclo principal
+    private static bool usarRespaldo;         // la tarea avisa que hay que volver al JSON local
+
     // Los residuos en movimiento, el reloj de la animacion y la pausa.
     private static readonly List<Item> items = new();
     private static float tiempo;
@@ -123,7 +134,14 @@ internal static class Program
         while (!Raylib.WindowShouldClose())
         {
             // J vuelve a leer los JSON (sirve despues de editarlos).
-            if (Raylib.IsKeyPressed(KeyboardKey.J)) CargarDatos();
+            if (Raylib.IsKeyPressed(KeyboardKey.J))
+            {
+                CargarDatos();
+                estadoApi = "Inicio";
+                mensajeApi = "usando el JSON local (S: pedir a la API)";
+            }
+            if (Raylib.IsKeyPressed(KeyboardKey.S) && estadoApi != "Cargando") _ = PedirApi();
+            RecibirDeLaApi();
             if (Raylib.IsKeyPressed(KeyboardKey.D)) verDatos = !verDatos;
             if (Raylib.IsKeyPressed(KeyboardKey.P)) pausa = !pausa;
             if (Raylib.IsKeyPressed(KeyboardKey.R)) Reiniciar();
@@ -150,7 +168,12 @@ internal static class Program
 
         escenario = Leer<Peticion>("escenario.json") ?? new Peticion();
         respuesta = Leer<Respuesta>("respuesta.json") ?? new Respuesta();
+        PrepararDatos();
+    }
 
+    // Deja los datos listos para usarse, vengan de los archivos o de la API.
+    private static void PrepararDatos()
+    {
         // Si un campo viene vacio (null) en el JSON, se cambia por uno vacio para no fallar despues.
         escenario.Variables ??= new Variables();
         escenario.Variables.Residuos ??= new List<Residuo>();
@@ -324,7 +347,9 @@ internal static class Program
     private static void DibujarEscena()
     {
         Raylib.DrawText("Separacion y recuperacion de residuos", 30, 20, 30, Color.DarkBlue);
-        Raylib.DrawText("Bloque 5: alerta con circulos    P: pausa    R: repetir    D: datos    J: recargar    ESC: salir", 30, 60, 20, Color.Gray);
+        Raylib.DrawText("Bloque 6: API con respaldo    S: pedir a la API    P: pausa    R: repetir    D: datos    J: recargar", 30, 60, 20, Color.Gray);
+
+        Raylib.DrawText($"Fuente de datos: {estadoApi} - {mensajeApi}", 30, 88, 18, ColorDeEstado());
 
         DibujarBanda();
         DibujarRutas();
@@ -632,5 +657,79 @@ internal static class Program
 
         DibujarCirculoBresenham(xc, yc, radio, color);
         DibujarCirculoBresenham(xc, yc, radio + 1, color);   // dos circulos pegados para que se vea mas grueso
+    }
+
+    // =====================================================================
+    // BLOQUE 6: API CON RESPALDO
+    // La peticion NO se hace en cada cuadro: solo cuando se presiona S.
+    // =====================================================================
+
+    // Color del texto segun el estado de la API.
+    private static Color ColorDeEstado() => estadoApi switch
+    {
+        "Visualizacion" => Color.DarkGreen,
+        "Cargando" => Color.Orange,
+        "Respaldo" => Color.Orange,
+        "Error" => Color.Red,
+        _ => Color.Gray
+    };
+
+    // Manda el escenario por POST y espera la respuesta sin congelar la ventana (await).
+    // Esta tarea corre aparte: solo deja avisos en las variables; el ciclo principal los aplica.
+    private static async Task PedirApi()
+    {
+        estadoApi = "Cargando";
+        mensajeApi = "pidiendo POST /api/simular";
+
+        try
+        {
+            HttpResponseMessage r = await cliente.PostAsJsonAsync(UrlApi, escenario);
+
+            // La API contesto con un error (por ejemplo 400): se muestra y se conservan los datos actuales.
+            if (!r.IsSuccessStatusCode)
+            {
+                estadoApi = "Error";
+                mensajeApi = $"la API respondio {(int)r.StatusCode}; se conservan los datos actuales";
+                return;
+            }
+
+            Respuesta? nueva = await r.Content.ReadFromJsonAsync<Respuesta>();
+            if (nueva == null) throw new JsonException("respuesta vacia");
+
+            respuestaApi = nueva;
+            estadoApi = "Visualizacion";
+            mensajeApi = "datos recibidos de la API";
+        }
+        catch (Exception ex)
+        {
+            // Sin conexion, tiempo agotado o JSON invalido: se vuelve al JSON local.
+            string motivo = (ex is HttpRequestException) ? "sin conexion"
+                          : (ex is TaskCanceledException) ? "tiempo agotado"
+                          : (ex is JsonException) ? "respuesta invalida"
+                          : "error inesperado";
+
+            usarRespaldo = true;
+            estadoApi = "Respaldo";
+            mensajeApi = $"{motivo}; se usa el JSON local";
+        }
+    }
+
+    // Se llama en cada cuadro, pero solo actua si la tarea dejo algo nuevo.
+    private static void RecibirDeLaApi()
+    {
+        Respuesta? nueva = respuestaApi;
+        if (nueva != null)
+        {
+            respuestaApi = null;
+            avisos.Clear();
+            respuesta = nueva;
+            PrepararDatos();
+        }
+
+        if (usarRespaldo)
+        {
+            usarRespaldo = false;
+            CargarDatos();
+        }
     }
 }

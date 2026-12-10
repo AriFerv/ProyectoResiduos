@@ -78,6 +78,16 @@ internal static class Program
     // Mensajes de problemas con los datos (archivo faltante, JSON mal escrito, valores raros).
     private static readonly List<string> avisos = new();
 
+    // Los tres contenedores (el orden importa: 0 = reciclaje, 1 = organico, 2 = especial).
+    private static readonly string[] Nombres = { "reciclaje", "organico", "especial" };
+    private static readonly Color[] ColoresContenedor = { Color.DarkBlue, Color.Brown, Color.Purple };
+
+    // Kilos que hay dentro de cada contenedor.
+    private static readonly float[] niveles = new float[3];
+
+    // D alterna entre el dibujo y la tabla de datos.
+    private static bool verDatos;
+
     public static void Main()
     {
         Raylib.InitWindow(Ancho, Alto, "Residuos | Separacion y recuperacion");
@@ -89,10 +99,12 @@ internal static class Program
         {
             // J vuelve a leer los JSON (sirve despues de editarlos).
             if (Raylib.IsKeyPressed(KeyboardKey.J)) CargarDatos();
+            if (Raylib.IsKeyPressed(KeyboardKey.D)) verDatos = !verDatos;
 
             Raylib.BeginDrawing();
             Raylib.ClearBackground(Color.RayWhite);
-            DibujarDatos();
+            if (verDatos) DibujarDatos();
+            else DibujarEscena();
             Raylib.EndDrawing();
         }
 
@@ -119,6 +131,7 @@ internal static class Program
         respuesta.Visual ??= new Visual();
 
         Validar();
+        CalcularNiveles();
     }
 
     // Busca el archivo en la carpeta datos y lo convierte a un objeto de C#.
@@ -183,11 +196,10 @@ internal static class Program
             if (BuscarClasificado(r.Id) == null) Avisar($"Residuo {r.Id}: la respuesta no lo clasifico");
         }
 
-        string[] destinos = { "reciclaje", "organico", "especial" };
         foreach (Clasificado c in respuesta.Resultado.Clasificados)
         {
             if (BuscarResiduo(c.Id) == null) Avisar($"Clasificado {c.Id}: ese residuo no existe en el escenario");
-            if (!destinos.Contains(c.Destino)) Avisar($"Clasificado {c.Id}: destino '{c.Destino}' no valido");
+            if (!Nombres.Contains(c.Destino)) Avisar($"Clasificado {c.Id}: destino '{c.Destino}' no valido");
             if (c.Estado != "aceptado" && c.Estado != "rechazado") Avisar($"Clasificado {c.Id}: estado '{c.Estado}' no valido");
         }
     }
@@ -199,7 +211,7 @@ internal static class Program
     private static void DibujarDatos()
     {
         Raylib.DrawText("Separacion y recuperacion de residuos", 30, 20, 30, Color.DarkBlue);
-        Raylib.DrawText("Bloque 1: datos leidos de los JSON    J: recargar    ESC: salir", 30, 60, 20, Color.Gray);
+        Raylib.DrawText("Datos leidos de los JSON    D: volver al dibujo    J: recargar    ESC: salir", 30, 60, 20, Color.Gray);
 
         Capacidades cap = escenario.Variables.Capacidades;
         Raylib.DrawText($"Escenario: {escenario.Nombre}", 30, 100, 22, Color.DarkGray);
@@ -240,5 +252,98 @@ internal static class Program
             Raylib.DrawText("- " + avisos[i], 50, y, 20, Color.Red);
             y += 26;
         }
+    }
+
+    // =====================================================================
+    // BLOQUE 2: ESCENA (banda, contenedores y resumen)
+    // =====================================================================
+
+    private static float CapacidadDe(int i)
+    {
+        Capacidades c = escenario.Variables.Capacidades;
+        return i == 0 ? c.Reciclaje : (i == 1 ? c.Organico : c.Especial);
+    }
+
+    // Suma el peso de los residuos aceptados que van a cada contenedor.
+    private static void CalcularNiveles()
+    {
+        for (int i = 0; i < 3; i++) niveles[i] = 0;
+
+        foreach (Clasificado c in respuesta.Resultado.Clasificados)
+        {
+            Residuo? r = BuscarResiduo(c.Id);
+            int destino = Array.IndexOf(Nombres, c.Destino);
+            if (r == null || destino < 0 || c.Estado != "aceptado") continue;
+            niveles[destino] += r.Peso;
+        }
+
+        for (int i = 0; i < 3; i++)
+            if (niveles[i] > CapacidadDe(i))
+                Avisar($"Contenedor {Nombres[i]}: supera su capacidad ({niveles[i]:F1} de {CapacidadDe(i):F0} kg)");
+    }
+
+    // El color del sistema que manda la API (visual.color).
+    private static Color ColorDelSistema() => respuesta.Visual.NombreColor switch
+    {
+        "verde" => Color.DarkGreen,
+        "amarillo" => Color.Gold,
+        "rojo" => Color.Red,
+        _ => Color.Gray
+    };
+
+    private static void DibujarEscena()
+    {
+        Raylib.DrawText("Separacion y recuperacion de residuos", 30, 20, 30, Color.DarkBlue);
+        Raylib.DrawText("Bloque 2: banda y contenedores    D: datos    J: recargar    ESC: salir", 30, 60, 20, Color.Gray);
+
+        DibujarBanda();
+        DibujarResumen();
+        for (int i = 0; i < 3; i++) DibujarContenedor(i, 560 + 220 * i);
+
+        Raylib.DrawText("Contenedores: azul = reciclaje | cafe = organico | morado = especial", 30, 612, 20, Color.DarkGray);
+        Raylib.DrawText("La barra de cada contenedor muestra cuanto se ha llenado (rojo = casi lleno).", 30, 638, 20, Color.DarkGray);
+        if (avisos.Count > 0)
+            Raylib.DrawText($"Avisos: {avisos.Count} (presiona D para verlos)", 30, 668, 20, Color.Red);
+    }
+
+    // La banda: un rectangulo gris con rodillos. Los residuos entran por la izquierda.
+    private static void DibujarBanda()
+    {
+        Raylib.DrawText("ENTRADA", 40, 118, 20, Color.DarkGray);
+        Raylib.DrawText("BANDA DE SEPARACION", 170, 118, 20, Color.DarkGray);
+        Raylib.DrawRectangle(40, 150, 480, 40, Color.DarkGray);
+        for (int x = 60; x <= 500; x += 40) Raylib.DrawCircle(x, 170, 6, Color.Gray);
+    }
+
+    // Datos que manda la API para el lote completo.
+    private static void DibujarResumen()
+    {
+        Raylib.DrawText("RESUMEN DEL LOTE", 40, 260, 22, Color.DarkBlue);
+        Raylib.DrawText($"Residuos: {respuesta.Visual.Cantidad}", 40, 295, 22, Color.DarkGray);
+        Raylib.DrawText($"Recuperacion: {respuesta.Resultado.Recuperacion:F1} kg", 40, 325, 22, Color.DarkGray);
+        Raylib.DrawText($"Velocidad de la banda: {respuesta.Visual.Velocidad}", 40, 355, 22, Color.DarkGray);
+        Raylib.DrawCircle(52, 400, 10, ColorDelSistema());
+        Raylib.DrawText($"Estado del sistema: {respuesta.Visual.NombreColor}", 72, 389, 22, Color.DarkGray);
+    }
+
+    // Un contenedor: fondo gris, relleno que sube segun los kilos y texto con los numeros.
+    private static void DibujarContenedor(int i, int x)
+    {
+        const int ancho = 150;
+        const int alto = 180;
+        const int y = 360;
+
+        float capacidad = CapacidadDe(i);
+        float fraccion = capacidad > 0 ? Math.Clamp(niveles[i] / capacidad, 0f, 1f) : 0f;
+        int relleno = (int)(alto * fraccion);
+        Color color = ColoresContenedor[i];
+
+        Raylib.DrawRectangle(x, y, ancho, alto, Color.LightGray);
+        Raylib.DrawRectangle(x, y + alto - relleno, ancho, relleno, fraccion >= 0.9f ? Color.Red : color);
+        Raylib.DrawRectangleLines(x, y, ancho, alto, Color.DarkGray);
+
+        Raylib.DrawText(Nombres[i], x, y - 28, 22, color);
+        Raylib.DrawText($"{niveles[i]:F1} / {capacidad:F0} kg", x, y + alto + 8, 20, Color.DarkGray);
+        Raylib.DrawText($"{fraccion * 100:F0}% lleno", x, y + alto + 32, 18, Color.Gray);
     }
 }

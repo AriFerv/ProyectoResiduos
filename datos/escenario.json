@@ -1,0 +1,14 @@
+{
+  "escenario": "residuos",
+  "variables": {
+    "residuos": [
+      { "id": 1, "material": "plastico",    "peso": 12.5, "contaminacion": 1, "reutilizable": false },
+      { "id": 2, "material": "organico",    "peso": 28.0, "contaminacion": 2, "reutilizable": false },
+      { "id": 3, "material": "bateria",     "peso": 6.0,  "contaminacion": 5, "reutilizable": false },
+      { "id": 4, "material": "vidrio",      "peso": 18.0, "contaminacion": 1, "reutilizable": true },
+      { "id": 5, "material": "carton",      "peso": 9.0,  "contaminacion": 0, "reutilizable": true },
+      { "id": 6, "material": "medicamento", "peso": 4.5,  "contaminacion": 4, "reutilizable": false }
+    ],
+    "capacidades": { "reciclaje": 100, "organico": 70, "especial": 50 }
+  }
+}

@@ -273,53 +273,122 @@ internal static class Program
     }
 
     // ---------------------------------------------------------------
-    // Mostrar los datos en pantalla (por ahora solo texto)
+    // Piezas para dibujar tarjetas y tablas (solo rectangulos y texto)
+    // ---------------------------------------------------------------
+
+    // Una tarjeta: fondo blanco, borde gris y una barra de color arriba con el titulo.
+    private static void Panel(int x, int y, int ancho, int alto, string titulo, Color barra)
+    {
+        Raylib.DrawRectangle(x, y, ancho, alto, Color.White);
+        Raylib.DrawRectangle(x, y, ancho, 26, barra);
+        Raylib.DrawText(titulo, x + 10, y + 5, 18, Color.White);
+        Raylib.DrawRectangleLines(x, y, ancho, alto, Color.Gray);
+    }
+
+    // La barra azul de arriba: titulo del programa y las teclas.
+    private static void Encabezado(string teclas)
+    {
+        Raylib.DrawRectangle(0, 0, Ancho, 112, Color.DarkBlue);
+        Raylib.DrawText("Separacion y recuperacion de residuos", 30, 12, 30, Color.White);
+        Raylib.DrawText(teclas, 30, 52, 18, Color.LightGray);
+    }
+
+    // Ancho de cada columna de la tabla de datos: ID, material, peso, contaminacion, reutilizable, destino, prioridad, estado.
+    private static readonly int[] AnchosTabla = { 60, 200, 120, 150, 160, 170, 150, 150 };
+
+    // Escribe un texto dentro de una columna de la tabla (col empieza en 0).
+    private static void Celda(string? texto, int col, int y, Color color)
+    {
+        int x = 20;
+        for (int i = 0; i < col; i++) x += AnchosTabla[i];
+        Raylib.DrawText(texto ?? "", x + 10, y + 5, 18, color);
+    }
+
+    // ---------------------------------------------------------------
+    // Mostrar los datos leidos en una tabla (tecla D)
     // ---------------------------------------------------------------
 
     private static void DibujarDatos()
     {
-        Raylib.DrawText("Separacion y recuperacion de residuos", 30, 20, 30, Color.DarkBlue);
-        Raylib.DrawText("Datos leidos de los JSON    D: volver al dibujo    J: recargar    ESC: salir", 30, 60, 20, Color.Gray);
+        Encabezado("Datos leidos de los JSON    D: volver al dibujo    J: recargar    ESC: salir");
 
+        // Escenario y capacidades
         Capacidades cap = escenario.Variables.Capacidades;
-        Raylib.DrawText($"Escenario: {escenario.Nombre}", 30, 100, 22, Color.DarkGray);
-        Raylib.DrawText($"Capacidades (kg): reciclaje {cap.Reciclaje} | organico {cap.Organico} | especial {cap.Especial}", 30, 130, 22, Color.DarkGray);
+        Panel(20, 124, 1160, 62, "ESCENARIO", Color.DarkBlue);
+        Raylib.DrawText(
+            $"{escenario.Nombre}    |    Capacidades (kg):  reciclaje {cap.Reciclaje}   organico {cap.Organico}   especial {cap.Especial}",
+            34, 156, 18, Color.DarkGray);
 
-        int y = 175;
-        foreach (Residuo r in escenario.Variables.Residuos)
+        // Fila de titulos de la tabla
+        string[] titulos = { "ID", "Material", "Peso (kg)", "Contaminacion", "Reutilizable", "Destino", "Prioridad", "Estado" };
+        Raylib.DrawRectangle(20, 198, 1160, 30, Color.DarkBlue);
+        for (int i = 0; i < titulos.Length; i++) Celda(titulos[i], i, 199, Color.White);
+
+        // Una fila por residuo (maximo 10). Un valor malo se escribe en rojo.
+        List<Residuo> lista = escenario.Variables.Residuos;
+        int y = 228;
+        for (int f = 0; f < lista.Count && f < 10; f++)
         {
+            Residuo r = lista[f];
             Clasificado? c = BuscarClasificado(r.Id);
-            string destino = c == null ? "sin clasificar" : $"{c.Destino} ({c.Prioridad}, {c.Estado})";
-            string reutilizable = r.Reutilizable ? "si" : "no";
+            bool destinoBien = c != null && Nombres.Contains(c.Destino);
 
-            Raylib.DrawText(
-                $"#{r.Id} {r.Material}   peso {r.Peso:F1} kg   contaminacion {r.Contaminacion}   reutilizable {reutilizable}   ->   {destino}",
-                30, y, 20, Color.DarkBlue);
+            Raylib.DrawRectangle(20, y, 1160, 28, Color.White);
+            Raylib.DrawLine(20, y + 28, 1180, y + 28, Color.LightGray);
+
+            Celda($"{r.Id}", 0, y, Color.DarkGray);
+            Celda(r.Material, 1, y, Color.DarkGray);
+            Celda($"{r.Peso:F1}", 2, y, r.Peso > 0 ? Color.DarkGray : Color.Red);
+            Celda($"{r.Contaminacion}", 3, y, (r.Contaminacion >= 0 && r.Contaminacion <= 5) ? Color.DarkGray : Color.Red);
+            Celda(r.Reutilizable ? "si" : "no", 4, y, Color.DarkGray);
+            Celda(c == null ? "sin clasificar" : c.Destino, 5, y, destinoBien ? Color.DarkGray : Color.Red);
+            Celda(c == null ? "-" : c.Prioridad, 6, y, c == null ? Color.Gray : ColorDePrioridad(c.Prioridad));
+
+            // El programa tambien rechaza un peso de 0 o menos, aunque el JSON diga "aceptado".
+            string estado = c == null ? "-" : (r.Peso <= 0 ? "rechazado" : c.Estado);
+            Celda(estado, 7, y, c == null ? Color.Gray : (estado == "aceptado" ? Color.DarkGreen : Color.Red));
             y += 28;
         }
 
-        y += 10;
-        Raylib.DrawText($"Recuperacion: {respuesta.Resultado.Recuperacion:F1} kg", 30, y, 22, Color.DarkGreen);
-        y += 30;
-        Raylib.DrawText(
-            $"Visual: velocidad {respuesta.Visual.Velocidad} | cantidad {respuesta.Visual.Cantidad} | color {respuesta.Visual.NombreColor}",
-            30, y, 22, Color.DarkGreen);
-        y += 50;
+        // Lineas entre columnas y borde de toda la tabla
+        int xLinea = 20;
+        for (int i = 0; i < AnchosTabla.Length - 1; i++)
+        {
+            xLinea += AnchosTabla[i];
+            Raylib.DrawLine(xLinea, 228, xLinea, y, Color.LightGray);
+        }
+        Raylib.DrawRectangleLines(20, 198, 1160, y - 198, Color.Gray);
 
-        // Avisos: si todo esta bien se ve en verde; si no, cada problema sale en rojo.
+        if (lista.Count > 10)
+        {
+            Raylib.DrawText($"... y {lista.Count - 10} residuos mas", 30, y + 4, 18, Color.Gray);
+            y += 26;
+        }
+
+        // Lo que contesto la API
+        Panel(20, y + 14, 1160, 62, "RESPUESTA DE LA API", Color.DarkBlue);
+        Raylib.DrawText(
+            $"Recuperacion: {respuesta.Resultado.Recuperacion:F1} kg    |    Visual:  velocidad {respuesta.Visual.Velocidad}   cantidad {respuesta.Visual.Cantidad}   color {respuesta.Visual.NombreColor}",
+            34, y + 14 + 32, 18, Color.DarkGray);
+
+        // Avisos: verde si todo esta bien; si no, rojo y uno por linea (los que quepan)
+        int ay = y + 14 + 62 + 12;
         if (avisos.Count == 0)
         {
-            Raylib.DrawText("Datos validos: no hay avisos", 30, y, 22, Color.DarkGreen);
+            Panel(20, ay, 1160, 62, "AVISOS", Color.DarkGreen);
+            Raylib.DrawText("Datos validos: no hay avisos", 34, ay + 36, 18, Color.DarkGreen);
             return;
         }
 
-        Raylib.DrawText($"Avisos ({avisos.Count}):", 30, y, 22, Color.Red);
-        y += 30;
-        for (int i = 0; i < avisos.Count && i < 8; i++)
-        {
-            Raylib.DrawText("- " + avisos[i], 50, y, 20, Color.Red);
-            y += 26;
-        }
+        int maxLineas = Math.Max(1, (Alto - 12 - ay - 40) / 22);
+        int mostrar = avisos.Count > maxLineas ? maxLineas - 1 : avisos.Count;
+        int lineas = mostrar + (mostrar < avisos.Count ? 1 : 0);
+
+        Panel(20, ay, 1160, 40 + 22 * lineas, $"AVISOS ({avisos.Count})", Color.Red);
+        for (int i = 0; i < mostrar; i++)
+            Raylib.DrawText("- " + avisos[i], 34, ay + 34 + 22 * i, 18, Color.Red);
+        if (mostrar < avisos.Count)
+            Raylib.DrawText($"... y {avisos.Count - mostrar} avisos mas", 34, ay + 34 + 22 * mostrar, 18, Color.Red);
     }
 
     // =====================================================================
@@ -361,54 +430,72 @@ internal static class Program
 
     private static void DibujarEscena()
     {
-        Raylib.DrawText("Separacion y recuperacion de residuos", 30, 20, 30, Color.DarkBlue);
-        Raylib.DrawText("Bloque 7: pruebas    1 2 3: casos    S: API    P: pausa    R: repetir    D: datos    J: recargar", 30, 60, 20, Color.Gray);
+        Encabezado("S: API    1 2 3: casos    P: pausa    R: repetir    D: datos    J: recargar");
+        if (pausa) Raylib.DrawText("PAUSA", 1060, 20, 28, Color.Orange);
 
-        Raylib.DrawText($"Fuente de datos: {estadoApi} - {mensajeApi}", 30, 88, 18, ColorDeEstado());
-        Raylib.DrawText($"Caso de prueba: {nombreCaso}", 40, 232, 20, Color.DarkBlue);
+        // Barra con el estado de la API (y los avisos, si los hay)
+        Raylib.DrawRectangle(20, 78, 1160, 26, Color.White);
+        Raylib.DrawText($"Fuente de datos: {estadoApi} - {mensajeApi}", 30, 82, 18, ColorDeEstado());
+        if (avisos.Count > 0)
+            Raylib.DrawText($"Avisos: {avisos.Count} (D para verlos)", 930, 82, 18, Color.Red);
+
+        // Zona de la banda y los contenedores; cada contenedor tiene su tarjeta
+        Raylib.DrawRectangle(20, 120, 1160, 480, Color.White);
+        Raylib.DrawRectangleLines(20, 120, 1160, 480, Color.Gray);
+        for (int i = 0; i < 3; i++)
+        {
+            int x = 560 + 220 * i - 12;
+            Raylib.DrawRectangle(x, 322, 174, 272, Color.RayWhite);
+            Raylib.DrawRectangle(x, 322, 174, 6, ColoresContenedor[i]);
+            Raylib.DrawRectangleLines(x, 322, 174, 272, Color.Gray);
+        }
 
         DibujarBanda();
         DibujarRutas();
         DibujarResumen();
         for (int i = 0; i < 3; i++) DibujarContenedor(i, 560 + 220 * i);
         DibujarResiduos();
-        if (pausa) Raylib.DrawText("PAUSA", 1060, 20, 28, Color.Orange);
 
-        Raylib.DrawText("Contenedores: azul = reciclaje | cafe = organico | morado = especial", 30, 606, 20, Color.DarkGray);
-        Raylib.DrawText("La barra de cada contenedor muestra cuanto se ha llenado (rojo = casi lleno).", 30, 630, 20, Color.DarkGray);
-        Raylib.DrawText("Cada residuo es una flecha: mas grande = mas pesado, y apunta hacia donde va.", 30, 654, 20, Color.DarkGray);
-        Raylib.DrawText("El circulo alrededor de la flecha es la alerta: mas grande = mas contaminacion.", 30, 678, 20, Color.DarkGray);
-        Raylib.DrawText("Color del circulo = prioridad: verde baja, naranja media, rojo alta.", 30, 702, 20, Color.DarkGray);
-        if (avisos.Count > 0)
-            Raylib.DrawText($"Avisos: {avisos.Count} (presiona D para verlos)", 30, 730, 20, Color.Red);
+        // Leyenda
+        Panel(20, 608, 1160, 138, "COMO LEER LA PANTALLA", Color.DarkBlue);
+        Raylib.DrawText("Contenedores: azul = reciclaje | cafe = organico | morado = especial", 34, 640, 18, Color.DarkGray);
+        Raylib.DrawText("La barra de cada contenedor muestra cuanto se ha llenado (rojo = casi lleno).", 34, 661, 18, Color.DarkGray);
+        Raylib.DrawText("Cada residuo es una flecha: mas grande = mas pesado, y apunta hacia donde va.", 34, 682, 18, Color.DarkGray);
+        Raylib.DrawText("El circulo alrededor de la flecha es la alerta: mas grande = mas contaminacion.", 34, 703, 18, Color.DarkGray);
+        Raylib.DrawText("Color del circulo = prioridad: verde baja, naranja media, rojo alta.", 34, 724, 18, Color.DarkGray);
     }
 
     // La banda: un rectangulo gris con rodillos. Los residuos entran por la izquierda.
     private static void DibujarBanda()
     {
-        Raylib.DrawText("ENTRADA", 40, 118, 20, Color.DarkGray);
-        Raylib.DrawText("BANDA DE SEPARACION", 170, 118, 20, Color.DarkGray);
+        Raylib.DrawText("ENTRADA", 40, 126, 18, Color.Gray);
+        Raylib.DrawText("BANDA DE SEPARACION", 170, 126, 18, Color.Gray);
         Raylib.DrawRectangle(40, 150, 480, 40, Color.DarkGray);
         for (int x = 60; x <= 500; x += 40) Raylib.DrawCircle(x, 170, 6, Color.Gray);
     }
 
-    // Datos que manda la API para el lote completo.
+    // Datos que manda la API para el lote completo, dentro de una tarjeta.
     private static void DibujarResumen()
     {
-        Raylib.DrawText("RESUMEN DEL LOTE", 40, 260, 22, Color.DarkBlue);
-        Raylib.DrawText($"Residuos: {respuesta.Visual.Cantidad}", 40, 295, 22, Color.DarkGray);
-        Raylib.DrawText($"Recuperacion: {respuesta.Resultado.Recuperacion:F1} kg", 40, 325, 22, Color.DarkGray);
-        Raylib.DrawText($"Velocidad de la banda: {respuesta.Visual.Velocidad}", 40, 355, 22, Color.DarkGray);
-        Raylib.DrawCircle(52, 400, 10, ColorDelSistema());
-        Raylib.DrawText($"Estado del sistema: {respuesta.Visual.NombreColor}", 72, 389, 22, Color.DarkGray);
+        Panel(40, 236, 400, 348, "RESUMEN DEL LOTE", Color.DarkBlue);
+
+        Raylib.DrawText($"Caso: {nombreCaso}", 54, 272, 20, Color.DarkBlue);
+        Raylib.DrawLine(50, 302, 430, 302, Color.LightGray);
+
+        Raylib.DrawText($"Residuos: {respuesta.Visual.Cantidad}", 54, 312, 20, Color.DarkGray);
+        Raylib.DrawText($"Recuperacion: {respuesta.Resultado.Recuperacion:F1} kg", 54, 340, 20, Color.DarkGray);
+        Raylib.DrawText($"Velocidad de la banda: {respuesta.Visual.Velocidad}", 54, 368, 20, Color.DarkGray);
+        Raylib.DrawCircle(64, 408, 10, ColorDelSistema());
+        Raylib.DrawText($"Estado del sistema: {respuesta.Visual.NombreColor}", 82, 398, 20, Color.DarkGray);
+        Raylib.DrawLine(50, 432, 430, 432, Color.LightGray);
 
         int rechazados = items.Count(x => x.Rechazado);
         int entregados = items.Count(x => x.Entregado);
         int aceptados = items.Count - rechazados;
-        Raylib.DrawText($"Entregados: {entregados} de {aceptados}", 40, 440, 22, Color.DarkGray);
-        if (rechazados > 0) Raylib.DrawText($"Rechazados: {rechazados}", 40, 470, 22, Color.Red);
+        Raylib.DrawText($"Entregados: {entregados} de {aceptados}", 54, 444, 20, Color.DarkGray);
+        if (rechazados > 0) Raylib.DrawText($"Rechazados: {rechazados}", 54, 472, 20, Color.Red);
         if (aceptados > 0 && entregados == aceptados)
-            Raylib.DrawText("Lote completo (R: repetir)", 40, 500, 22, Color.DarkGreen);
+            Raylib.DrawText("Lote completo (R: repetir)", 54, 500, 20, Color.DarkGreen);
     }
 
     // Un contenedor: fondo gris, relleno que sube segun los kilos y texto con los numeros.

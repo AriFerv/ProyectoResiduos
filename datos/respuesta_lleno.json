@@ -1,0 +1,13 @@
+{
+  "resultado": {
+    "clasificados": [
+      {"id": 1, "destino": "reciclaje", "prioridad": "baja", "estado": "aceptado"},
+      {"id": 2, "destino": "organico", "prioridad": "media", "estado": "aceptado"},
+      {"id": 3, "destino": "organico", "prioridad": "media", "estado": "rechazado"},
+      {"id": 4, "destino": "especial", "prioridad": "alta", "estado": "aceptado"},
+      {"id": 5, "destino": "reciclaje", "prioridad": "baja", "estado": "aceptado"}
+    ],
+    "recuperacion": 30.5
+  },
+  "visual": {"velocidad": 1, "cantidad": 5, "color": "amarillo"}
+}

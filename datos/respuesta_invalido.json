@@ -1,0 +1,12 @@
+{
+  "resultado": {
+    "clasificados": [
+      {"id": 1, "destino": "reciclaje", "prioridad": "baja", "estado": "aceptado"},
+      {"id": 2, "destino": "organico", "prioridad": "media", "estado": "aceptado"},
+      {"id": 3, "destino": "especial", "prioridad": "alta", "estado": "aceptado"},
+      {"id": 4, "destino": "metal", "prioridad": "baja", "estado": "aceptado"}
+    ],
+    "recuperacion": 12.5
+  },
+  "visual": {"velocidad": 1, "cantidad": 4, "color": "rojo"}
+}

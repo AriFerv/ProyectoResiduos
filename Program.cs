@@ -85,7 +85,7 @@ internal static class Program
     private const int Ancho = 1200;
     private const int Alto = 760;
 
-    // Direccion de la API (la que publique el de primero). Si no responde, se usa el JSON local.
+    // Direccion de la API (la que publique el primero). Si no responde, se usa el JSON local.
     private const string UrlApi = "http://localhost:5099/api/simular";
 
     // Peso (kg) que se dibuja con el tamano maximo.
@@ -107,6 +107,10 @@ internal static class Program
 
     // D alterna entre el dibujo y la tabla de datos.
     private static bool verDatos;
+
+    // Caso de prueba que se esta mostrando: "" = lote normal, "_lleno", "_invalido" (son archivos en datos/).
+    private static string caso = "";
+    private static string nombreCaso = "Lote clasificable";
 
     // Estado de la API: Inicio, Cargando, Visualizacion, Error o Respaldo.
     private static readonly HttpClient cliente = new() { Timeout = TimeSpan.FromSeconds(3) };
@@ -134,12 +138,10 @@ internal static class Program
         while (!Raylib.WindowShouldClose())
         {
             // J vuelve a leer los JSON (sirve despues de editarlos).
-            if (Raylib.IsKeyPressed(KeyboardKey.J))
-            {
-                CargarDatos();
-                estadoApi = "Inicio";
-                mensajeApi = "usando el JSON local (S: pedir a la API)";
-            }
+            if (Raylib.IsKeyPressed(KeyboardKey.One)) CargarCaso("", "Lote clasificable");
+            if (Raylib.IsKeyPressed(KeyboardKey.Two)) CargarCaso("_lleno", "Contenedor lleno");
+            if (Raylib.IsKeyPressed(KeyboardKey.Three)) CargarCaso("_invalido", "Datos invalidos");
+            if (Raylib.IsKeyPressed(KeyboardKey.J)) CargarCaso(caso, nombreCaso);
             if (Raylib.IsKeyPressed(KeyboardKey.S) && estadoApi != "Cargando") _ = PedirApi();
             RecibirDeLaApi();
             if (Raylib.IsKeyPressed(KeyboardKey.D)) verDatos = !verDatos;
@@ -166,9 +168,19 @@ internal static class Program
     {
         avisos.Clear();
 
-        escenario = Leer<Peticion>("escenario.json") ?? new Peticion();
-        respuesta = Leer<Respuesta>("respuesta.json") ?? new Respuesta();
+        escenario = Leer<Peticion>($"escenario{caso}.json") ?? new Peticion();
+        respuesta = Leer<Respuesta>($"respuesta{caso}.json") ?? new Respuesta();
         PrepararDatos();
+    }
+
+    // Cambia de caso de prueba (o recarga el actual) y vuelve al estado Inicio.
+    private static void CargarCaso(string sufijo, string nombre)
+    {
+        caso = sufijo;
+        nombreCaso = nombre;
+        CargarDatos();
+        estadoApi = "Inicio";
+        mensajeApi = "usando el JSON local (S: pedir a la API)";
     }
 
     // Deja los datos listos para usarse, vengan de los archivos o de la API.
@@ -240,6 +252,9 @@ internal static class Program
         if (residuos.Count == 0) Avisar("No hay residuos en escenario.json");
         if (cap.Reciclaje <= 0 || cap.Organico <= 0 || cap.Especial <= 0)
             Avisar("Las tres capacidades deben ser mayores que 0");
+
+        float v = respuesta.Visual.Velocidad;
+        if (v <= 0 || v > 5) Avisar($"La velocidad ({v}) debe estar entre 0 y 5");
 
         foreach (Residuo r in residuos)
         {
@@ -347,9 +362,10 @@ internal static class Program
     private static void DibujarEscena()
     {
         Raylib.DrawText("Separacion y recuperacion de residuos", 30, 20, 30, Color.DarkBlue);
-        Raylib.DrawText("Bloque 6: API con respaldo    S: pedir a la API    P: pausa    R: repetir    D: datos    J: recargar", 30, 60, 20, Color.Gray);
+        Raylib.DrawText("Bloque 7: pruebas    1 2 3: casos    S: API    P: pausa    R: repetir    D: datos    J: recargar", 30, 60, 20, Color.Gray);
 
         Raylib.DrawText($"Fuente de datos: {estadoApi} - {mensajeApi}", 30, 88, 18, ColorDeEstado());
+        Raylib.DrawText($"Caso de prueba: {nombreCaso}", 40, 232, 20, Color.DarkBlue);
 
         DibujarBanda();
         DibujarRutas();
@@ -440,7 +456,7 @@ internal static class Program
                 Destino = destino,
                 Prioridad = c.Prioridad,
                 Inicio = turno * 1.5f,
-                Rechazado = c.Estado == "rechazado"
+                Rechazado = c.Estado == "rechazado" || r.Peso <= 0   // peso invalido: tambien se rechaza
             });
             turno++;
         }
@@ -450,7 +466,7 @@ internal static class Program
     private static void Actualizar(float dt)
     {
         tiempo += dt;
-        float avance = respuesta.Visual.Velocidad * dt * 0.35f;
+        float avance = Math.Clamp(respuesta.Visual.Velocidad, 0f, 5f) * dt * 0.35f;   // nunca hacia atras ni demasiado rapido
 
         foreach (Item it in items)
         {

@@ -1,0 +1,12 @@
+{
+  "escenario": "residuos",
+  "variables": {
+    "residuos": [
+      {"id": 1, "material": "plastico", "peso": 12.5, "contaminacion": 1, "reutilizable": false},
+      {"id": 2, "material": "organico", "peso": -5.0, "contaminacion": 2, "reutilizable": false},
+      {"id": 3, "material": "bateria", "peso": 6.0, "contaminacion": 9, "reutilizable": false},
+      {"id": 4, "material": "vidrio", "peso": 18.0, "contaminacion": 1, "reutilizable": true}
+    ],
+    "capacidades": {"reciclaje": 100, "organico": 70, "especial": 50}
+  }
+}

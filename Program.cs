@@ -73,6 +73,7 @@ public class Item
     public Residuo Datos = new();   // los datos del residuo (peso, material...)
     public int Destino;             // 0 = reciclaje, 1 = organico, 2 = especial
     public float Inicio;            // segundo en que entra a la banda
+    public string Prioridad = "";   // baja, media o alta (la decide la API)
     public float T;                 // avance: de 0 a 1 va por la banda, de 1 a 2 va por la curva
     public bool Entregado;
     public bool Rechazado;
@@ -81,7 +82,7 @@ public class Item
 internal static class Program
 {
     private const int Ancho = 1200;
-    private const int Alto = 700;
+    private const int Alto = 760;
 
     // Peso (kg) que se dibuja con el tamano maximo.
     private const float PesoMaximo = 30f;
@@ -323,7 +324,7 @@ internal static class Program
     private static void DibujarEscena()
     {
         Raylib.DrawText("Separacion y recuperacion de residuos", 30, 20, 30, Color.DarkBlue);
-        Raylib.DrawText("Bloque 4: residuos con matrices    P: pausa    R: repetir    D: datos    J: recargar    ESC: salir", 30, 60, 20, Color.Gray);
+        Raylib.DrawText("Bloque 5: alerta con circulos    P: pausa    R: repetir    D: datos    J: recargar    ESC: salir", 30, 60, 20, Color.Gray);
 
         DibujarBanda();
         DibujarRutas();
@@ -335,8 +336,10 @@ internal static class Program
         Raylib.DrawText("Contenedores: azul = reciclaje | cafe = organico | morado = especial", 30, 606, 20, Color.DarkGray);
         Raylib.DrawText("La barra de cada contenedor muestra cuanto se ha llenado (rojo = casi lleno).", 30, 630, 20, Color.DarkGray);
         Raylib.DrawText("Cada residuo es una flecha: mas grande = mas pesado, y apunta hacia donde va.", 30, 654, 20, Color.DarkGray);
+        Raylib.DrawText("El circulo alrededor de la flecha es la alerta: mas grande = mas contaminacion.", 30, 678, 20, Color.DarkGray);
+        Raylib.DrawText("Color del circulo = prioridad: verde baja, naranja media, rojo alta.", 30, 702, 20, Color.DarkGray);
         if (avisos.Count > 0)
-            Raylib.DrawText($"Avisos: {avisos.Count} (presiona D para verlos)", 30, 678, 20, Color.Red);
+            Raylib.DrawText($"Avisos: {avisos.Count} (presiona D para verlos)", 30, 730, 20, Color.Red);
     }
 
     // La banda: un rectangulo gris con rodillos. Los residuos entran por la izquierda.
@@ -410,6 +413,7 @@ internal static class Program
             {
                 Datos = r,
                 Destino = destino,
+                Prioridad = c.Prioridad,
                 Inicio = turno * 1.5f,
                 Rechazado = c.Estado == "rechazado"
             });
@@ -561,8 +565,72 @@ internal static class Program
             float tam = 14f * EscalaPorPeso(it.Datos.Peso);
             Color color = it.Rechazado ? Color.Red : ColoresContenedor[it.Destino];
 
+            DibujarAlerta(pos, it);
             DibujarFlecha(pos, angulo, tam, color);
             Raylib.DrawText($"{it.Datos.Id} {it.Datos.Material}", (int)pos.X - 20, (int)pos.Y + 26, 18, Color.DarkGray);
         }
+    }
+
+    // =====================================================================
+    // BLOQUE 5: ALERTA (circulo con Bresenham, solo con DrawPixel)
+    // =====================================================================
+
+    // El color del circulo depende de la prioridad que decidio la API.
+    private static Color ColorDePrioridad(string prioridad) => prioridad switch
+    {
+        "baja" => Color.DarkGreen,
+        "media" => Color.Orange,
+        "alta" => Color.Red,
+        _ => Color.Gray
+    };
+
+    // Ocho puntos simetricos: se calcula un octante y se refleja con cambios de signo e intercambio de x y y.
+    private static void DibujarOchoPuntos(int xc, int yc, int x, int y, Color color)
+    {
+        Raylib.DrawPixel(xc + x, yc + y, color);
+        Raylib.DrawPixel(xc - x, yc + y, color);
+        Raylib.DrawPixel(xc + x, yc - y, color);
+        Raylib.DrawPixel(xc - x, yc - y, color);
+        Raylib.DrawPixel(xc + y, yc + x, color);
+        Raylib.DrawPixel(xc - y, yc + x, color);
+        Raylib.DrawPixel(xc + y, yc - x, color);
+        Raylib.DrawPixel(xc - y, yc - x, color);
+    }
+
+    // Bresenham para circulos: e empieza en 3 - 2r y decide cuando y baja.
+    private static void DibujarCirculoBresenham(int xc, int yc, int radio, Color color)
+    {
+        int x = 0;
+        int y = radio;
+        int e = 3 - 2 * radio;
+
+        while (x <= y)
+        {
+            DibujarOchoPuntos(xc, yc, x, y, color);
+
+            if (e < 0)
+            {
+                e += 4 * x + 6;
+            }
+            else
+            {
+                e += 4 * (x - y) + 10;
+                y--;
+            }
+
+            x++;
+        }
+    }
+
+    // Circulo de alerta: el radio crece con la contaminacion (0 a 5) y el color depende de la prioridad.
+    private static void DibujarAlerta(Vector2 pos, Item it)
+    {
+        int radio = 24 + 6 * Math.Clamp(it.Datos.Contaminacion, 0, 5);
+        Color color = ColorDePrioridad(it.Prioridad);
+        int xc = (int)MathF.Round(pos.X);
+        int yc = (int)MathF.Round(pos.Y);
+
+        DibujarCirculoBresenham(xc, yc, radio, color);
+        DibujarCirculoBresenham(xc, yc, radio + 1, color);   // dos circulos pegados para que se vea mas grueso
     }
 }
